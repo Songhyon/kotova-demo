@@ -4,6 +4,11 @@ import { applyAbsence, approve, cancel, reschedule } from './logic'
 import type { Absence, Visit, VisitStatus } from './types'
 
 const ABSENCE: Absence = { cleanerId: 'c1', from: '2026-12-09', to: '2026-12-16' }
+// 2026-12-09 → 9.12.2026 (Finnish date format)
+function fiDate(iso: string): string {
+  const [year, month, day] = iso.split('-')
+  return `${Number(day)}.${Number(month)}.${year}`
+}
 
 const STATUS_TEXT: Record<VisitStatus, string> = {
   ok: 'Normaali',
@@ -28,12 +33,16 @@ function App() {
 
   const sorted = [...visits].sort((a, b) => a.date.localeCompare(b.date))
 
+  // Summary for the supervisor: how many visits are in each state
+  const count = (s: VisitStatus) => visits.filter((v) => v.status === s).length
+  const affected = visits.filter((v) => v.status !== 'ok').length
+
   return (
     <main>
       <h1>Vakisiivooja</h1>
       <p>
         Kun siivooja on poissa, demo etsii hänen asiakkailleen sijaisen, joka on{' '}
-        <b>käynyt kodissa ennenkin</b>. Tänään on {TODAY} (kiinteä päivä demoa varten).
+        <b>käynyt kodissa ennenkin</b>. Tänään on {fiDate(TODAY)} (kiinteä päivä demoa varten).
       </p>
       <p>
         <b>Kokeile:</b> 1) paina "Liisa poissa" · 2) hyväksy Virtasen sijainen (alle 5 päivää,
@@ -47,6 +56,15 @@ function App() {
       <button className="secondary" onClick={() => setVisits(startVisits)}>
         Palauta alkutilanne
       </button>
+
+      {affected > 0 && (
+        <p>
+          <b>Poissaolo koskee {affected} käyntiä:</b> {count('substitute')} sijainen löytyi ·{' '}
+          {count('needs_approval')} vaatii hyväksynnän · {count('no_substitute')} ilman sijaista
+          {count('rescheduled') > 0 && ` · ${count('rescheduled')} siirretty`}
+          {count('cancelled') > 0 && ` · ${count('cancelled')} peruttu`}
+        </p>
+      )}
 
       <table>
         <thead>
@@ -62,7 +80,7 @@ function App() {
         <tbody>
           {sorted.map((v) => (
             <tr key={v.id}>
-              <td>{v.date}</td>
+              <td>{fiDate(v.date)}</td>
               <td>{customers.find((c) => c.id === v.customerId)?.name}</td>
               <td>{cleanerName(v.cleanerId)}</td>
               <td>{v.cleanerId ? `${timesVisited(v)} kertaa` : '–'}</td>
