@@ -19,6 +19,17 @@ const STATUS_TEXT: Record<VisitStatus, string> = {
   cancelled: 'Peruttu',
 }
 
+// Short "why" text under the status, so the supervisor understands the situation
+const REASON: Partial<Record<VisitStatus, string>> = {
+  needs_approval: 'alle 5 päivää → työnjohtaja päättää',
+  no_substitute: 'kaikki siivoojat täynnä tänä päivänä',
+  rescheduled: 'vakisiivoojalle poissaolon jälkeen',
+}
+
+// Which group each status belongs to
+const NEEDS_ACTION: VisitStatus[] = ['needs_approval', 'no_substitute']
+const HANDLED: VisitStatus[] = ['substitute', 'rescheduled', 'cancelled']
+
 function App() {
   const [visits, setVisits] = useState<Visit[]>(startVisits)
 
@@ -36,6 +47,59 @@ function App() {
   // Summary for the supervisor: how many visits are in each state
   const count = (s: VisitStatus) => visits.filter((v) => v.status === s).length
   const affected = visits.filter((v) => v.status !== 'ok').length
+
+  // Split the visits into three groups
+  const needsAction = sorted.filter((v) => NEEDS_ACTION.includes(v.status))
+  const handled = sorted.filter((v) => HANDLED.includes(v.status))
+  const normal = sorted.filter((v) => v.status === 'ok')
+
+  // One table of visits (used for every group)
+  function visitTable(rows: Visit[], muted = false) {
+    return (
+      <table className={muted ? 'muted' : undefined}>
+        <thead>
+          <tr>
+            <th>Päivä</th>
+            <th>Asiakas</th>
+            <th>Siivooja</th>
+            <th>Käynyt ennen</th>
+            <th>Tila</th>
+            <th>Toiminnot</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((v) => (
+            <tr key={v.id}>
+              <td>{fiDate(v.date)}</td>
+              <td>{customers.find((c) => c.id === v.customerId)?.name}</td>
+              <td>{cleanerName(v.cleanerId)}</td>
+              <td>{v.cleanerId ? `${timesVisited(v)} kertaa` : '–'}</td>
+              <td>
+                <span className={`status ${v.status}`}>{STATUS_TEXT[v.status]}</span>
+                {REASON[v.status] && <div className="reason">{REASON[v.status]}</div>}
+              </td>
+              <td>
+                {v.status === 'needs_approval' && (
+                  <>
+                    <button onClick={() => setVisits(approve(visits, v.id))}>Hyväksy</button>
+                    <button className="secondary" onClick={() => setVisits(cancel(visits, v.id))}>Peru</button>
+                  </>
+                )}
+                {v.status === 'no_substitute' && (
+                  <>
+                    <button onClick={() => setVisits(reschedule(visits, v.id, ABSENCE, customers, cleaners))}>
+                      Siirrä vakisiivoojalle
+                    </button>
+                    <button className="secondary" onClick={() => setVisits(cancel(visits, v.id))}>Peru</button>
+                  </>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )
+  }
 
   return (
     <main>
@@ -57,54 +121,38 @@ function App() {
         Palauta alkutilanne
       </button>
 
-      {affected > 0 && (
-        <p>
-          <b>Poissaolo koskee {affected} käyntiä:</b> {count('substitute')} sijainen löytyi ·{' '}
-          {count('needs_approval')} vaatii hyväksynnän · {count('no_substitute')} ilman sijaista
-          {count('rescheduled') > 0 && ` · ${count('rescheduled')} siirretty`}
-          {count('cancelled') > 0 && ` · ${count('cancelled')} peruttu`}
-        </p>
-      )}
+      {affected === 0 ? (
+        // Before the absence: one normal list
+        visitTable(sorted)
+      ) : (
+        <>
+          <p>
+            <b>Poissaolo koskee {affected} käyntiä:</b> {count('substitute')} sijainen löytyi ·{' '}
+            {count('needs_approval')} vaatii hyväksynnän · {count('no_substitute')} ilman sijaista
+            {count('rescheduled') > 0 && ` · ${count('rescheduled')} siirretty`}
+            {count('cancelled') > 0 && ` · ${count('cancelled')} peruttu`}
+          </p>
 
-      <table>
-        <thead>
-          <tr>
-            <th>Päivä</th>
-            <th>Asiakas</th>
-            <th>Siivooja</th>
-            <th>Käynyt ennen</th>
-            <th>Tila</th>
-            <th>Toiminnot</th>
-          </tr>
-        </thead>
-        <tbody>
-          {sorted.map((v) => (
-            <tr key={v.id}>
-              <td>{fiDate(v.date)}</td>
-              <td>{customers.find((c) => c.id === v.customerId)?.name}</td>
-              <td>{cleanerName(v.cleanerId)}</td>
-              <td>{v.cleanerId ? `${timesVisited(v)} kertaa` : '–'}</td>
-              <td><span className={`status ${v.status}`}>{STATUS_TEXT[v.status]}</span></td>
-              <td>
-                {v.status === 'needs_approval' && (
-                  <>
-                    <button onClick={() => setVisits(approve(visits, v.id))}>Hyväksy</button>
-                    <button className="secondary" onClick={() => setVisits(cancel(visits, v.id))}>Peru</button>
-                  </>
-                )}
-                {v.status === 'no_substitute' && (
-                  <>
-                    <button onClick={() => setVisits(reschedule(visits, v.id, ABSENCE, customers, cleaners))}>
-                      Siirrä vakisiivoojalle
-                    </button>
-                    <button className="secondary" onClick={() => setVisits(cancel(visits, v.id))}>Peru</button>
-                  </>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+          {needsAction.length > 0 && (
+            <section className="group action">
+              <h2>⚠️ Vaatii toimenpiteitä ({needsAction.length})</h2>
+              {visitTable(needsAction)}
+            </section>
+          )}
+
+          {handled.length > 0 && (
+            <section className="group handled">
+              <h2>✅ Hoidettu ({handled.length})</h2>
+              {visitTable(handled)}
+            </section>
+          )}
+
+          <section className="group">
+            <h2>Muut käynnit ({normal.length}) – ei muutoksia</h2>
+            {visitTable(normal, true)}
+          </section>
+        </>
+      )}
     </main>
   )
 }

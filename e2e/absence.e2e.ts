@@ -8,6 +8,10 @@ test('absence: substitutes, approval and reschedule', async ({ page }) => {
   // Supervisor marks Liisa absent
   await page.getByRole('button', { name: /Liisa poissa/ }).click()
 
+  // Visits are grouped: 2 need the supervisor, 1 is already handled
+  await expect(page.getByRole('heading', { name: /Vaatii toimenpiteitä \(2\)/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Hoidettu \(1\)/ })).toBeVisible()
+
   // Normal workflow: familiar substitute found automatically
   await expect(row('Korhonen')).toContainText('Sara')
   await expect(row('Korhonen')).toContainText('Sijainen löytyi')
@@ -18,6 +22,7 @@ test('absence: substitutes, approval and reschedule', async ({ page }) => {
   await expect(virtanen).toContainText('Vaatii hyväksynnän')
   await virtanen.getByRole('button', { name: 'Hyväksy' }).click()
   await expect(virtanen).toContainText('Sijainen löytyi')
+  await expect(page.getByRole('heading', { name: /Vaatii toimenpiteitä \(1\)/ })).toBeVisible()
 
   // Exception 2: nobody fits → move to the regular cleaner
   await expect(row('Nieminen')).toContainText('Ei sijaista')
